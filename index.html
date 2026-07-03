@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1a5c3a">
+<title>街ラン ガイド</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root{
+    --green:#1a5c3a; --green-l:#2e7d54; --gold:#c9a227;
+    --bg:#f7f5f0; --card:#ffffff; --ink:#22301f; --muted:#7a8471;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;overflow:hidden;font-family:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;color:var(--ink);background:var(--bg)}
+
+  #app{display:flex;flex-direction:column;height:100%}
+  header{
+    background:var(--green);color:#fff;padding:10px 14px;display:flex;align-items:center;gap:8px;
+    z-index:1200;box-shadow:0 2px 8px rgba(0,0,0,.25);flex-shrink:0;
+  }
+  header .logo{font-size:20px}
+  header h1{font-size:16px;font-weight:700;letter-spacing:.05em;flex:1}
+  header .status{font-size:11px;opacity:.85;text-align:right;line-height:1.3}
+
+  #map{flex:1;position:relative;z-index:1}
+
+  /* map floating buttons */
+  .fab-col{position:absolute;right:10px;bottom:180px;display:flex;flex-direction:column;gap:10px;z-index:1000}
+  .fab{
+    width:46px;height:46px;border-radius:50%;border:none;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.3);
+    font-size:20px;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--ink);
+  }
+  .fab.active{background:var(--green);color:#fff}
+
+  /* user marker */
+  .user-dot{position:relative;width:18px;height:18px}
+  .user-dot .core{position:absolute;inset:0;background:#1976d2;border:3px solid #fff;border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+  .user-dot .pulse{position:absolute;inset:-9px;border-radius:50%;background:rgba(25,118,210,.35);animation:pulse 2s infinite}
+  @keyframes pulse{0%{transform:scale(.5);opacity:1}100%{transform:scale(1.6);opacity:0}}
+
+  /* spot markers */
+  .spot-pin{display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50% 50% 50% 4px;
+    background:#fff;border:2.5px solid var(--green-l);font-size:17px;box-shadow:0 2px 6px rgba(0,0,0,.35);transform:rotate(0deg)}
+  .spot-pin.curated{border-color:var(--gold);background:#fffbe8}
+  .spot-pin.near{border-width:3.5px;animation:bump 1s infinite alternate}
+  @keyframes bump{from{transform:scale(1)}to{transform:scale(1.15)}}
+
+  /* bottom sheet */
+  #sheet{
+    background:var(--card);border-radius:18px 18px 0 0;box-shadow:0 -4px 20px rgba(0,0,0,.18);
+    z-index:1100;flex-shrink:0;max-height:45%;display:flex;flex-direction:column;transition:max-height .25s;
+  }
+  #sheet.collapsed{max-height:52px}
+  #sheetHandle{padding:8px 16px 6px;cursor:pointer;flex-shrink:0}
+  #sheetHandle .bar{width:40px;height:4px;background:#d5d2c8;border-radius:2px;margin:0 auto 6px}
+  #sheetHandle .title{font-size:13px;font-weight:700;color:var(--green);display:flex;justify-content:space-between;align-items:center}
+  #sheetHandle .count{font-size:11px;color:var(--muted);font-weight:400}
+  #spotList{overflow-y:auto;padding:0 10px 12px;-webkit-overflow-scrolling:touch}
+  .spot-item{
+    display:flex;gap:10px;align-items:center;padding:10px;border-radius:12px;cursor:pointer;
+    border-bottom:1px solid #f0ede5;
+  }
+  .spot-item:active{background:#f0f5ee}
+  .spot-item .ic{width:38px;height:38px;border-radius:10px;background:#eef3ea;display:flex;align-items:center;justify-content:center;font-size:19px;flex-shrink:0}
+  .spot-item.curated .ic{background:#fdf6da}
+  .spot-item .tx{flex:1;min-width:0}
+  .spot-item .nm{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .spot-item .sb{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .spot-item .dist{font-size:12px;font-weight:700;color:var(--green-l);flex-shrink:0;text-align:right}
+  .spot-item .dist.near{color:#c62828}
+  .empty{padding:20px;text-align:center;color:var(--muted);font-size:13px}
+
+  /* detail panel */
+  #detail{
+    position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,.45);display:none;align-items:flex-end;
+  }
+  #detail.open{display:flex}
+  #detailCard{
+    background:var(--card);width:100%;max-height:82%;border-radius:20px 20px 0 0;overflow-y:auto;
+    -webkit-overflow-scrolling:touch;animation:up .22s ease-out;
+  }
+  @keyframes up{from{transform:translateY(40px);opacity:.5}to{transform:none;opacity:1}}
+  #detailCard .photo{width:100%;height:190px;object-fit:cover;background:#e8e5db;display:block}
+  #detailCard .body{padding:16px 18px 26px}
+  #detailCard .cat-badge{display:inline-block;font-size:11px;font-weight:700;color:#fff;background:var(--green-l);border-radius:20px;padding:3px 10px;margin-bottom:6px}
+  #detailCard .cat-badge.curated{background:var(--gold)}
+  #detailCard h2{font-size:19px;margin-bottom:4px}
+  #detailCard .meta{font-size:12px;color:var(--muted);margin-bottom:12px}
+  #detailCard .desc{font-size:14px;line-height:1.85;white-space:pre-wrap}
+  #detailCard .attrib{font-size:10px;color:var(--muted);margin-top:14px}
+  #detailCard .attrib a{color:var(--muted)}
+  .btn-row{display:flex;gap:10px;margin-top:16px}
+  .btn{flex:1;text-align:center;padding:12px;border-radius:12px;font-size:13px;font-weight:700;text-decoration:none;border:none;cursor:pointer}
+  .btn.primary{background:var(--green);color:#fff}
+  .btn.ghost{background:#eef0ea;color:var(--ink)}
+  #detailClose{position:sticky;top:10px;margin-left:calc(100% - 46px);width:36px;height:36px;border-radius:50%;
+    border:none;background:rgba(0,0,0,.55);color:#fff;font-size:17px;cursor:pointer;z-index:5}
+
+  /* toast */
+  #toast{
+    position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:2500;background:var(--ink);color:#fff;
+    padding:10px 18px;border-radius:24px;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.35);
+    display:none;max-width:88%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+
+  /* start overlay */
+  #start{
+    position:fixed;inset:0;z-index:3000;background:linear-gradient(160deg,#1a5c3a,#0e3a24);color:#fff;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;padding:30px;text-align:center;
+  }
+  #start .big{font-size:52px;margin-bottom:12px}
+  #start h2{font-size:22px;margin-bottom:10px;letter-spacing:.06em}
+  #start p{font-size:13px;line-height:1.9;opacity:.9;max-width:320px;margin-bottom:28px}
+  #start button{
+    width:min(300px,80vw);padding:15px;border-radius:14px;border:none;font-size:15px;font-weight:700;cursor:pointer;margin-bottom:12px;
+  }
+  #btnGPS{background:#fff;color:var(--green)}
+  #btnDemo{background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.45)!important}
+  .spin{display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:rot 1s linear infinite;vertical-align:-2px;margin-right:6px}
+  @keyframes rot{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <span class="logo">🏃</span>
+    <h1>街ラン ガイド</h1>
+    <div class="status" id="gpsStatus">GPS待機中</div>
+  </header>
+  <div id="map"></div>
+  <div id="sheet">
+    <div id="sheetHandle">
+      <div class="bar"></div>
+      <div class="title"><span>📍 いま近くのスポット</span><span class="count" id="spotCount"></span></div>
+    </div>
+    <div id="spotList"><div class="empty">位置情報を取得すると、周辺の名所が表示されます</div></div>
+  </div>
+</div>
+
+<div class="fab-col">
+  <button class="fab" id="fabFollow" title="現在地に追従">🧭</button>
+  <button class="fab" id="fabRefresh" title="この周辺を再検索">🔄</button>
+</div>
+
+<div id="detail"><div id="detailCard"></div></div>
+<div id="toast"></div>
+
+<div id="start">
+  <div class="big">🏃🗾</div>
+  <h2>街ラン ガイド</h2>
+  <p>走りながら、その街の名所・旧跡・歴史をその場で知る。皇居周辺は厳選解説つき、それ以外の街でもWikipediaから自動で周辺スポットを表示します。</p>
+  <button id="btnGPS">📡 位置情報をONにしてスタート</button>
+  <button id="btnDemo">🎬 デモ走行(皇居 桜田門から丸の内へ)</button>
+</div>
+
+<script>
+"use strict";
+
+/* ============ 皇居周辺 厳選スポット ============ */
+const CURATED = [
+ {id:"c1", name:"桜田門(外桜田門)", cat:"史跡", ico:"🏯", lat:35.6790, lon:139.7524, wiki:"桜田門",
+  desc:"江戸城の内堀に築かれた門で、国の重要文化財。1860年(万延元年)、大老・井伊直弼が水戸浪士らに暗殺された「桜田門外の変」の舞台として知られる。皇居ランのスタート/ゴール地点の定番。"},
+ {id:"c2", name:"二重橋・皇居正門", cat:"名所", ico:"🌉", lat:35.6794, lon:139.7546, wiki:"二重橋",
+  desc:"皇居前広場から望む石橋(正門石橋)と、その奥の鉄橋(正門鉄橋)。一般に「二重橋」と呼ばれるのは奥の鉄橋。日本を代表する景観のひとつで、記念撮影の名所。"},
+ {id:"c3", name:"楠木正成像", cat:"名所", ico:"🐎", lat:35.6799, lon:139.7573, wiki:"楠木正成",
+  desc:"皇居外苑に立つ騎馬像。南北朝時代の武将・楠木正成を讃え、1900年(明治33年)に完成。高村光雲らが手がけた東京三大銅像のひとつ。"},
+ {id:"c4", name:"和田倉噴水公園", cat:"公園", ico:"⛲", lat:35.6837, lon:139.7601, wiki:"和田倉噴水公園",
+  desc:"1961年、上皇陛下のご成婚を記念して造られた噴水公園。夜はライトアップされ、ラン途中の休憩・給水スポットとしても人気。"},
+ {id:"c5", name:"大手門", cat:"史跡", ico:"🏯", lat:35.6864, lon:139.7594, wiki:"江戸城",
+  desc:"江戸城の正門にあたる枡形門。諸大名はここから登城した。現在は皇居東御苑の入口で、石垣と渡櫓が往時の姿を伝える。"},
+ {id:"c6", name:"皇居東御苑(江戸城本丸跡)", cat:"史跡", ico:"🏯", lat:35.6874, lon:139.7565, wiki:"皇居東御苑",
+  desc:"江戸城の本丸・二の丸・三の丸跡を整備した庭園。天守台の巨大な石垣が残る。明暦の大火(1657年)で焼失した天守は以後再建されなかった。入園無料。"},
+ {id:"c7", name:"平将門の首塚", cat:"史跡", ico:"🪦", lat:35.6871, lon:139.7620, wiki:"将門塚",
+  desc:"大手町のオフィス街に残る、平安時代の武将・平将門を祀る塚。移転工事のたびに祟りの伝承が語られ、再開発が進む今も大切に保存されている。"},
+ {id:"c8", name:"半蔵門", cat:"史跡", ico:"🏯", lat:35.6841, lon:139.7437, wiki:"半蔵門",
+  desc:"皇居西側の門。徳川家康に仕えた伊賀忍者の頭領・服部半蔵の屋敷が近くにあったことが名の由来とされる。皇居ラン最大の難所「半蔵門の坂」の頂上。"},
+ {id:"c9", name:"千鳥ヶ淵", cat:"名所", ico:"🌸", lat:35.6910, lon:139.7477, wiki:"千鳥ヶ淵",
+  desc:"江戸城の内堀のひとつで、東京屈指の桜の名所。春は約260本のソメイヨシノなどが濠を包み、ボートからの花見も楽しめる。"},
+ {id:"c10", name:"北の丸公園・日本武道館", cat:"公園", ico:"🌳", lat:35.6933, lon:139.7497, wiki:"北の丸公園",
+  desc:"江戸城北の丸跡の森林公園。園内の日本武道館は1964年東京オリンピックの柔道会場として建設され、今はコンサートの殿堂としても有名。田安門は現存する江戸城最古の建造物。"},
+ {id:"c11", name:"靖国神社", cat:"神社", ico:"⛩️", lat:35.6946, lon:139.7439, wiki:"靖国神社",
+  desc:"1869年(明治2年)創建。参道の大鳥居と青銅製の大村益次郎像が目印。境内の「標本木」は東京の桜の開花を告げる基準木。"},
+ {id:"c12", name:"東京駅 丸の内駅舎", cat:"建築", ico:"🏛️", lat:35.6812, lon:139.7649, wiki:"東京駅",
+  desc:"辰野金吾設計、1914年(大正3年)開業の赤レンガ駅舎。国の重要文化財。2012年に創建当時の姿へ復原され、夜のライトアップは丸の内ランのハイライト。"},
+ {id:"c13", name:"日比谷公園", cat:"公園", ico:"🌳", lat:35.6740, lon:139.7566, wiki:"日比谷公園",
+  desc:"1903年(明治36年)開園、日本初の近代的洋風公園。設計は「公園の父」本多静六。園内の心字池は江戸城日比谷見附の濠の名残。"},
+ {id:"c14", name:"国会議事堂", cat:"建築", ico:"🏛️", lat:35.6758, lon:139.7449, wiki:"国会議事堂",
+  desc:"1936年(昭和11年)完成。着工から17年をかけた石造りの威容で、中央塔の高さは65m。建材のほとんどに国産材が使われた。"},
+ {id:"c15", name:"とらや 赤坂本店", cat:"甘味", ico:"🍡", lat:35.6774, lon:139.7357, wiki:"虎屋",
+  desc:"室町時代後期に京都で創業した和菓子の老舗。看板は羊羹「夜の梅」。赤坂本店は吹き抜けの美しい建築で、菓寮では季節の生菓子も味わえる。街ランのご褒美に。"},
+ {id:"c16", name:"榮太樓總本鋪 日本橋本店", cat:"甘味", ico:"🍬", lat:35.6830, lon:139.7738, wiki:"榮太樓總本鋪",
+  desc:"1857年(安政4年)、日本橋で創業。名物は金鍔(きんつば)と榮太樓飴。日本橋本店には喫茶室もあり、江戸っ子の甘味文化を今に伝える。"},
+ {id:"c17", name:"木村屋總本店 銀座本店", cat:"パン", ico:"🥐", lat:35.6717, lon:139.7647, wiki:"木村屋總本店",
+  desc:"1869年(明治2年)創業、あんぱん発祥の店。1875年に明治天皇へ献上された「桜あんぱん」は今も一番人気。銀座ランの立ち寄り定番。"}
+];
+
+/* ============ 状態 ============ */
+const S = {
+  map:null, userMarker:null, accCircle:null, watchId:null,
+  follow:true, pos:null, lastFetch:null, demo:false, demoTimer:null,
+  spots:new Map(),          // key -> spot
+  markers:new Map(),        // key -> leaflet marker
+  notified:new Set(),
+  wikiCache:new Map()
+};
+const FETCH_RADIUS = 1000;   // Wikipedia検索半径(m)
+const REFETCH_DIST = 300;    // この距離動いたら再検索(m)
+const NEAR_DIST    = 250;    // 「すぐ近く」判定(m)
+
+const $ = id => document.getElementById(id);
+
+/* ============ ユーティリティ ============ */
+function distM(a1,o1,a2,o2){
+  const R=6371000, r=Math.PI/180;
+  const dA=(a2-a1)*r, dO=(o2-o1)*r;
+  const h=Math.sin(dA/2)**2 + Math.cos(a1*r)*Math.cos(a2*r)*Math.sin(dO/2)**2;
+  return 2*R*Math.asin(Math.sqrt(h));
+}
+const fmtDist = d => d<1000 ? Math.round(d)+" m" : (d/1000).toFixed(1)+" km";
+function toast(msg, ms=3500){
+  const t=$("toast"); t.textContent=msg; t.style.display="block";
+  clearTimeout(t._h); t._h=setTimeout(()=>t.style.display="none", ms);
+}
+const esc = s => String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+/* ============ 地図 ============ */
+function initMap(lat, lon){
+  S.map = L.map("map",{zoomControl:false}).setView([lat,lon],16);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{
+    maxZoom:19, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+  }).addTo(S.map);
+  L.control.zoom({position:"topright"}).addTo(S.map);
+  S.map.on("dragstart",()=>setFollow(false));
+
+  S.userMarker = L.marker([lat,lon],{
+    icon:L.divIcon({className:"", html:'<div class="user-dot"><div class="pulse"></div><div class="core"></div></div>', iconSize:[18,18], iconAnchor:[9,9]}),
+    zIndexOffset:1000
+  }).addTo(S.map);
+  S.accCircle = L.circle([lat,lon],{radius:30,color:"#1976d2",weight:1,fillOpacity:.08}).addTo(S.map);
+
+  CURATED.forEach(c=>addSpot({key:"cur_"+c.id, curated:true, ...c}));
+}
+
+function setFollow(v){
+  S.follow=v;
+  $("fabFollow").classList.toggle("active",v);
+  if(v && S.pos) S.map.panTo([S.pos.lat,S.pos.lon]);
+}
+
+/* ============ スポット管理 ============ */
+function addSpot(sp){
+  if(S.spots.has(sp.key)) return;
+  S.spots.set(sp.key, sp);
+  const m = L.marker([sp.lat,sp.lon],{
+    icon:L.divIcon({className:"", html:`<div class="spot-pin ${sp.curated?"curated":""}" id="pin_${sp.key}">${sp.ico}</div>`, iconSize:[34,34], iconAnchor:[17,32]})
+  }).addTo(S.map).on("click",()=>openDetail(sp.key));
+  S.markers.set(sp.key,m);
+}
+
+function updateList(){
+  if(!S.pos) return;
+  const arr=[...S.spots.values()].map(sp=>({...sp, d:distM(S.pos.lat,S.pos.lon,sp.lat,sp.lon)}))
+    .filter(sp=>sp.d<=1500).sort((a,b)=>a.d-b.d).slice(0,25);
+  $("spotCount").textContent = arr.length ? arr.length+"件 (1.5km圏内)" : "";
+  const box=$("spotList");
+  if(!arr.length){ box.innerHTML='<div class="empty">1.5km圏内にスポットが見つかりません。走り続けると自動で更新されます 🏃</div>'; return; }
+  box.innerHTML = arr.map(sp=>`
+    <div class="spot-item ${sp.curated?"curated":""}" onclick="openDetail('${sp.key}')">
+      <div class="ic">${sp.ico}</div>
+      <div class="tx"><div class="nm">${esc(sp.name)}</div><div class="sb">${esc(sp.cat)}${sp.curated?" ・ 厳選ガイド":""}</div></div>
+      <div class="dist ${sp.d<NEAR_DIST?"near":""}">${fmtDist(sp.d)}</div>
+    </div>`).join("");
+  // 近接通知 & ピン強調
+  arr.forEach(sp=>{
+    const pin=document.getElementById("pin_"+sp.key);
+    if(pin) pin.classList.toggle("near", sp.d<NEAR_DIST);
+    if(sp.d<NEAR_DIST && !S.notified.has(sp.key)){
+      S.notified.add(sp.key);
+      toast(`${sp.ico} すぐ近く: ${sp.name} (${fmtDist(sp.d)})`);
+    }
+  });
+}
+
+/* ============ Wikipedia 連携 ============ */
+async function fetchWiki(lat,lon){
+  $("gpsStatus").innerHTML="周辺を検索中…";
+  try{
+    const gs=await fetch(`https://ja.wikipedia.org/w/api.php?action=query&list=geosearch&gscoord=${lat}%7C${lon}&gsradius=${FETCH_RADIUS}&gslimit=40&format=json&formatversion=2&origin=*`).then(r=>r.json());
+    const pages=(gs.query&&gs.query.geosearch)||[];
+    const fresh=pages.filter(p=>!S.spots.has("wp_"+p.pageid));
+    if(fresh.length){
+      const ids=fresh.map(p=>p.pageid).join("|");
+      const dt=await fetch(`https://ja.wikipedia.org/w/api.php?action=query&pageids=${ids}&prop=extracts%7Cpageimages%7Cinfo&exintro=1&explaintext=1&exlimit=max&pithumbsize=560&inprop=url&format=json&formatversion=2&origin=*`).then(r=>r.json());
+      const det={}; ((dt.query&&dt.query.pages)||[]).forEach(p=>det[p.pageid]=p);
+      fresh.forEach(p=>{
+        const d=det[p.pageid]||{};
+        addSpot({
+          key:"wp_"+p.pageid, curated:false, name:p.title, cat:"Wikipedia", ico:"📖",
+          lat:p.lat, lon:p.lon,
+          desc:(d.extract||"").trim()||"(概要なし)",
+          img:d.thumbnail?d.thumbnail.source:null,
+          url:d.fullurl||`https://ja.wikipedia.org/wiki/${encodeURIComponent(p.title)}`
+        });
+      });
+    }
+    S.lastFetch={lat,lon};
+  }catch(e){
+    toast("⚠️ 周辺情報の取得に失敗しました(通信環境をご確認ください)");
+  }
+  updateGpsLabel(); updateList();
+}
+
+async function fetchWikiByTitle(title){
+  if(S.wikiCache.has(title)) return S.wikiCache.get(title);
+  try{
+    const dt=await fetch(`https://ja.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(title)}&prop=extracts%7Cpageimages%7Cinfo&exintro=1&explaintext=1&pithumbsize=560&inprop=url&redirects=1&format=json&formatversion=2&origin=*`).then(r=>r.json());
+    const p=(dt.query&&dt.query.pages&&dt.query.pages[0])||null;
+    const out=p&&!p.missing?{extract:(p.extract||"").trim(), img:p.thumbnail?p.thumbnail.source:null, url:p.fullurl}:null;
+    S.wikiCache.set(title,out); return out;
+  }catch(e){ return null; }
+}
+
+/* ============ 詳細パネル ============ */
+async function openDetail(key){
+  const sp=S.spots.get(key); if(!sp) return;
+  const d=S.pos?distM(S.pos.lat,S.pos.lon,sp.lat,sp.lon):null;
+  const gmap=`https://www.google.com/maps/dir/?api=1&destination=${sp.lat},${sp.lon}&travelmode=walking`;
+  const card=$("detailCard");
+  card.innerHTML=`
+    <button id="detailClose" onclick="closeDetail()">✕</button>
+    ${sp.img?`<img class="photo" src="${esc(sp.img)}" alt="">`:`<div class="photo" id="phSlot" style="display:none"></div>`}
+    <div class="body">
+      <span class="cat-badge ${sp.curated?"curated":""}">${sp.ico} ${esc(sp.cat)}${sp.curated?" ・ 厳選ガイド":""}</span>
+      <h2>${esc(sp.name)}</h2>
+      <div class="meta">${d!=null?"現在地から "+fmtDist(d):""}</div>
+      <div class="desc">${esc(sp.desc)}</div>
+      <div id="wikiExtra"></div>
+      <div class="btn-row">
+        <a class="btn primary" href="${gmap}" target="_blank" rel="noopener">🚶 ここへ向かう</a>
+        ${sp.url?`<a class="btn ghost" href="${esc(sp.url)}" target="_blank" rel="noopener">📖 Wikipediaで読む</a>`:`<span class="btn ghost" id="wikiBtnSlot" style="display:none"></span>`}
+      </div>
+      ${!sp.curated?`<div class="attrib">本文・写真: Wikipedia (<a href="https://creativecommons.org/licenses/by-sa/4.0/deed.ja" target="_blank" rel="noopener">CC BY-SA</a>)</div>`:`<div class="attrib" id="attribSlot"></div>`}
+    </div>`;
+  $("detail").classList.add("open");
+
+  // 厳選スポット: Wikipediaから写真+補足を後読み
+  if(sp.curated && sp.wiki){
+    const w=await fetchWikiByTitle(sp.wiki);
+    if(!$("detail").classList.contains("open")) return;
+    if(w){
+      if(w.img && !sp.img){
+        const ph=$("phSlot");
+        if(ph){ ph.style.display="block"; ph.outerHTML=`<img class="photo" src="${esc(w.img)}" alt="">`; card.scrollTop=0; }
+        sp.img=w.img;
+      }
+      if(w.url){
+        const b=$("wikiBtnSlot");
+        if(b){ b.outerHTML=`<a class="btn ghost" href="${esc(w.url)}" target="_blank" rel="noopener">📖 Wikipediaで読む</a>`; }
+        sp.url=w.url;
+      }
+      if(w.extract){
+        $("wikiExtra").innerHTML=`<div class="desc" style="margin-top:12px;color:#555;font-size:13px">${esc(w.extract.split("\n")[0])}</div>`;
+        const a=$("attribSlot");
+        if(a) a.innerHTML=`補足・写真: Wikipedia (<a href="https://creativecommons.org/licenses/by-sa/4.0/deed.ja" target="_blank" rel="noopener">CC BY-SA</a>)`;
+      }
+    }
+  }
+}
+function closeDetail(){ $("detail").classList.remove("open"); }
+$("detail").addEventListener("click",e=>{ if(e.target.id==="detail") closeDetail(); });
+
+/* ============ 位置情報 ============ */
+function updateGpsLabel(){
+  if(!S.pos) return;
+  $("gpsStatus").innerHTML=(S.demo?"🎬 デモ走行中":"📡 GPS追跡中")+`<br>${S.spots.size} スポット`;
+}
+function onPos(lat,lon,acc){
+  S.pos={lat,lon};
+  if(!S.map){ initMap(lat,lon); fetchWiki(lat,lon); }
+  S.userMarker.setLatLng([lat,lon]);
+  S.accCircle.setLatLng([lat,lon]).setRadius(Math.min(acc||30,120));
+  if(S.follow) S.map.panTo([lat,lon],{animate:true});
+  if(S.lastFetch && distM(lat,lon,S.lastFetch.lat,S.lastFetch.lon)>REFETCH_DIST) fetchWiki(lat,lon);
+  updateGpsLabel(); updateList();
+}
+
+function startGPS(){
+  if(!navigator.geolocation){ toast("この端末は位置情報に対応していません"); return; }
+  $("btnGPS").innerHTML='<span class="spin"></span>位置情報を取得中…';
+  navigator.geolocation.getCurrentPosition(p=>{
+    $("start").style.display="none";
+    onPos(p.coords.latitude,p.coords.longitude,p.coords.accuracy);
+    S.watchId=navigator.geolocation.watchPosition(
+      q=>onPos(q.coords.latitude,q.coords.longitude,q.coords.accuracy),
+      ()=>{}, {enableHighAccuracy:true, maximumAge:3000, timeout:15000});
+  },err=>{
+    $("btnGPS").innerHTML="📡 位置情報をONにしてスタート";
+    toast(err.code===1?"位置情報が許可されていません。設定から許可するか、デモ走行をお試しください":"位置情報を取得できませんでした");
+  },{enableHighAccuracy:true,timeout:15000});
+}
+
+/* ============ デモ走行 (桜田門→丸の内→東京駅) ============ */
+const DEMO_ROUTE=[
+  [35.6790,139.7524],[35.6787,139.7548],[35.6790,139.7566],[35.6799,139.7573],
+  [35.6812,139.7580],[35.6826,139.7593],[35.6837,139.7601],[35.6845,139.7612],
+  [35.6838,139.7630],[35.6825,139.7644],[35.6812,139.7649],[35.6830,139.7655],
+  [35.6852,139.7628],[35.6864,139.7605],[35.6871,139.7620]
+];
+function startDemo(){
+  $("start").style.display="none"; S.demo=true;
+  let i=0, t=0; const STEPS=22;
+  onPos(DEMO_ROUTE[0][0],DEMO_ROUTE[0][1],15);
+  toast("🎬 デモ走行を開始しました(桜田門→丸の内)");
+  S.demoTimer=setInterval(()=>{
+    t++;
+    if(t>=STEPS){ t=0; i++; if(i>=DEMO_ROUTE.length-1){ clearInterval(S.demoTimer); toast("🏁 デモ走行 終了! お疲れさまでした"); return; } }
+    const [a1,o1]=DEMO_ROUTE[i], [a2,o2]=DEMO_ROUTE[i+1], r=t/STEPS;
+    onPos(a1+(a2-a1)*r, o1+(o2-o1)*r, 15);
+  },350);
+}
+
+/* ============ UI ============ */
+$("btnGPS").addEventListener("click",startGPS);
+$("btnDemo").addEventListener("click",startDemo);
+$("fabFollow").addEventListener("click",()=>setFollow(!S.follow));
+$("fabRefresh").addEventListener("click",()=>{
+  if(!S.pos){ toast("まだ位置情報がありません"); return; }
+  fetchWiki(S.pos.lat,S.pos.lon); toast("🔄 周辺スポットを再検索します");
+});
+$("fabFollow").classList.add("active");
+$("sheetHandle").addEventListener("click",()=>$("sheet").classList.toggle("collapsed"));
+window.openDetail=openDetail; window.closeDetail=closeDetail;
+</script>
+</body>
+</html>
